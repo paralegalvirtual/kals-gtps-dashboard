@@ -36,6 +36,35 @@ const ADMIN_PASSWORD = process.env.KALS_ADMIN_PASSWORD || 'kals123';
 const INGEST_TOKEN = process.env.KALS_INGEST_TOKEN || '';
 
 const sessions = new Map(); // token -> expiry timestamp
+const loginAttempts = new Map(); // ip -> { count, windowStart, blockedUntil }
+
+/* IP klien asli: di belakang Cloudflare Tunnel headernya CF-Connecting-IP */
+function getClientIp(req) {
+  const cf = req.headers['cf-connecting-ip'];
+  if (cf) return String(cf).trim();
+  const xff = req.headers['x-forwarded-for'];
+  if (xff) return String(xff).split(',')[0].trim();
+  return req.socket.remoteAddress || 'unknown';
+}
+
+function loginBlocked(ip) {
+  const rec = loginAttempts.get(ip);
+  if (!rec) return false;
+  if (rec.blockedUntil && Date.now() < rec.blockedUntil) return true;
+  if (rec.blockedUntil && Date.now() >= rec.blockedUntil) loginAttempts.delete(ip);
+  return false;
+}
+
+function recordFailedLogin(ip) {
+  const now = Date.now();
+  let rec = loginAttempts.get(ip);
+  if (!rec || now - rec.windowStart > 5 * 60 * 1000) {
+    rec = { count: 0, windowStart: now, blockedUntil: 0 };
+  }
+  rec.count += 1;
+  if (rec.count >= 10) rec.blockedUntil = now + 5 * 60 * 1000;
+  loginAttempts.set(ip, rec);
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -328,12 +357,18 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (pathname === '/api/auth/login' && req.method === 'POST') {
+        const clientIp = getClientIp(req);
+        if (loginBlocked(clientIp)) {
+          return sendJson(res, 429, { ok: false, error: 'Terlalu banyak percobaan login. Coba lagi dalam 5 menit.' });
+        }
         const body = JSON.parse(await readBody(req) || '{}');
         const userOk = secureEqual(body.username || '', ADMIN_USER);
         const passOk = secureEqual(body.password || '', ADMIN_PASSWORD);
         if (!userOk || !passOk) {
+          recordFailedLogin(clientIp);
           return sendJson(res, 401, { ok: false, error: 'Username atau password salah' });
         }
+        loginAttempts.delete(clientIp);
         const token = crypto.randomBytes(32).toString('hex');
         sessions.set(token, Date.now() + 7 * 24 * 60 * 60 * 1000);
         res.setHeader('Set-Cookie', sessionCookie(req, token));
