@@ -412,6 +412,40 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, accepted: lines.length });
       }
 
+      if (pathname === '/api/logs/import' && req.method === 'POST') {
+        // Import manual dari panel BETESTERS (server game di-host di sana,
+        // jadi log aslinya bukan file lokal). Endpoint ini tidak termasuk
+        // publicApis, jadi hanya sesi login owner yang bisa memakai.
+        // Anti-duplikat: baris yang persis sama dengan yang sudah ada
+        // dilewati, supaya salin/tempel yang tumpang-tindih aman diulang.
+        const body = JSON.parse(await readBody(req) || '{}');
+        let lines = [];
+        if (Array.isArray(body.lines)) lines = body.lines;
+        else if (typeof body.text === 'string') lines = body.text.split(/\r?\n/);
+        else if (typeof body.line === 'string') lines = [body.line];
+        lines = lines
+          .filter((l) => typeof l === 'string')
+          .map((l) => l.replace(/\r$/, '').slice(0, 2000))
+          .filter((l) => l.trim().length > 0)
+          .slice(0, 500);
+        if (lines.length === 0) return sendJson(res, 400, { ok: false, error: 'Tidak ada baris log yang bisa diimpor' });
+        const seen = new Set(logs.map((l) => l.raw.trim()));
+        const fresh = [];
+        let duplicates = 0;
+        for (const line of lines) {
+          const key = line.trim();
+          if (seen.has(key)) { duplicates += 1; continue; }
+          seen.add(key);
+          fresh.push(line);
+        }
+        if (fresh.length > 0) {
+          fs.mkdirSync(path.dirname(INGEST_FILE), { recursive: true });
+          fs.appendFileSync(INGEST_FILE, fresh.join('\n') + '\n', 'utf8');
+        }
+        const refreshed = readLogs();
+        return sendJson(res, 200, { ok: true, accepted: fresh.length, duplicates, submitted: lines.length, totalLogs: refreshed.logs.length });
+      }
+
       if (pathname === '/api/config' && req.method === 'GET') {
         return sendJson(res, 200, { ok: true, ...source });
       }

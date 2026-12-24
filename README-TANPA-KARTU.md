@@ -53,18 +53,32 @@ https://xxx-yyy-zzz.trycloudflare.com
 Buka URL itu dari browser/HP, login dengan username/password dari `.env`.
 URL terakhir juga tersimpan di `data\cloudflared.log`.
 
-## Menghubungkan log game server asli
+## Menghubungkan log game server asli (BETESTERS)
 
-Dashboard lokal membaca log dari `config.json` → `logFile` (menu
-**Configuration** di dashboard juga bisa). Isi dengan path file log asli
-server Kal's di PC ini. Selama path itu belum diisi, dashboard membaca
-`data\server.log` contoh.
+Server game Kal's di-host di panel **BETESTERS GTPS Cloud**, jadi log
+aslinya bukan file di PC ini (sudah diverifikasi: tidak ada file log
+server maupun proses server game lokal). Jalur resminya sekarang:
 
-Alternatif di PC yang sama: jalankan forwarder dengan
+1. Buka dashboard Kal's → menu **Import Log BETESTERS**.
+2. Buka panel BETESTERS → **Logs**, salin baris log-nya
+   (`Ctrl+C`), tempel di kotak import — atau pilih file `.log/.txt`
+   salinanmu.
+3. Klik **Import Log**. Baris masuk ke `data\logs.jsonl` dan langsung
+   muncul di Logs / Player Database / World Manager / Statistics.
+   Import bersifat **anti-duplikat** (baris yang persis sama dilewati),
+   jadi aman mengulang salinan yang tumpang-tindih berkali-kali.
+
+Catatan: nomor player/world dan email/IP/RID di data asal BETESTERS
+akan tampil apa adanya — itu memang isi log servernya.
+
+Alternatif lama tetap tersedia untuk masa depan bila game server
+berjalan di PC ini: isi `config.json` → `logFile` dengan path file log
+lokal, atau jalankan forwarder dengan
 `forwarder/config.json` berisi `dashboardUrl: http://127.0.0.1:3000` dan
-token yang sama dengan `KALS_INGEST_TOKEN` di `.env` — log masuk lewat
-`POST /api/logs/ingest`. Cara ini cocok kalau game server menulis log
-ke file yang dibaca forwarder.
+token yang sama dengan `KALS_INGEST_TOKEN` di `.env` (log masuk lewat
+`POST /api/logs/ingest`). `data\server.log` yang dulu berisi contoh
+tersensor telah dikosongkan supaya tidak tercampur dengan data asli;
+salinannya tersimpan di `data\server.example.log`.
 
 ## Nyalakan otomatis saat PC/login menyala (opsional)
 

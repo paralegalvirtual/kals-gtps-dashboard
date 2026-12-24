@@ -10,6 +10,7 @@ const MENU = [
     { id: 'console', title: 'Console', icon: '>_' },
     { id: 'action-logs', title: 'Action Logs', icon: '☰' },
     { id: 'logs', title: 'Logs', icon: '≡', badge: 'Live' },
+    { id: 'import-logs', title: 'Import Log BETESTERS', icon: '⇩' },
   ]},
   { group: 'Premium', items: [
     { id: 'server-addons', title: 'Server Addons', icon: '+' },
@@ -151,7 +152,7 @@ function errorHtml(err) {
 
 function logSourceNotice(sourceText) {
   if (!sourceText) return '';
-  return `<div class="notice mb">Belum ada log masuk. File yang dicek server: <code>${esc(sourceText)}</code>. Di server cloud, log masuk lewat <strong>forwarder dari PC kamu</strong> (POST /api/logs/ingest). Lihat menu Configuration.</div>`;
+  return `<div class="notice mb">Belum ada log masuk. File yang dicek server: <code>${esc(sourceText)}</code>. Server Kal's di panel <strong>BETESTERS</strong> — masukkan log-nya lewat menu <a href="#/import-logs"><strong>Import Log BETESTERS</strong></a>, atau lewat forwarder dari PC yang menjalankan game server.</div>`;
 }
 
 /* ================= Sidebar ================= */
@@ -205,7 +206,7 @@ async function pageHome() {
           <div class="card">
             <h3>Status Server</h3>
             <div class="list-row"><span class="status-dot online"></span><div class="grow"><strong>Dashboard API</strong><small>Terhubung — ${esc(location.host)}</small></div><span class="badge badge-green">Online</span></div>
-            <div class="list-row"><span class="status-dot ${s.logFileExists ? 'online' : ''}"></span><div class="grow"><strong>Sumber Log</strong><small>Ingest forwarder + log lokal bila ada</small></div><span class="badge ${s.logFileExists ? 'badge-green' : 'badge-amber'}">${s.logFileExists ? 'Aktif' : 'Menunggu'}</span></div>
+            <div class="list-row"><span class="status-dot ${s.logFileExists ? 'online' : ''}"></span><div class="grow"><strong>Sumber Log</strong><small>Import BETESTERS + forwarder + log lokal bila ada</small></div><span class="badge ${s.logFileExists ? 'badge-green' : 'badge-amber'}">${s.logFileExists ? 'Aktif' : 'Menunggu'}</span></div>
             <div class="list-row"><span class="status-dot"></span><div class="grow"><strong>Terakhir terlihat</strong><small>${esc(s.lastLog || '-')}</small></div></div>
             <div class="toolbar mt">
               <a class="btn btn-primary" href="#/logs">Buka Logs</a>
@@ -290,7 +291,7 @@ async function renderLogsTable() {
 
 async function pageLogs() {
   return `
-    ${pageHead('Logs', 'These logs are directly from your server, monitor what your players do, new players registering and much more. Log dikirim otomatis dari PC server Kal\'s lewat forwarder.')}
+    ${pageHead('Logs', 'These logs are directly from your server, monitor what your players do, new players registering and much more. Sumber log Kal\'s: panel BETESTERS (menu Import Log BETESTERS) dan forwarder PC.')}
     <div class="card">
       <div class="toolbar mb">
         <div class="grow"><input id="logSearch" class="input" type="search" placeholder="Search logs…" autocomplete="off" /></div>
@@ -306,6 +307,7 @@ async function pageLogs() {
         </select>
         <label class="check-inline"><input type="checkbox" id="logAuto" checked /> Auto-refresh</label>
         <button class="btn" id="logRefresh" type="button">↻ Refresh</button>
+        <a class="btn btn-primary" href="#/import-logs">⇩ Import dari BETESTERS</a>
         <span class="badge badge-cyan" id="logCount">…</span>
       </div>
       <div class="table-wrap" style="border:0; background:transparent">
@@ -786,12 +788,97 @@ function bindRedeemCodes() {
   });
 }
 
+/* ================= Import Log BETESTERS ================= */
+async function pageImportLogs() {
+  let total = null;
+  try { total = (await api('/api/stats')).stats.totalLogs; } catch { /* abaikan */ }
+  return `
+    ${pageHead('Import Log BETESTERS', 'Server Kal\'s di-host di panel <strong>BETESTERS GTPS Cloud</strong>, jadi log aslinya bukan file di PC ini. Salin baris log dari panel BETESTERS lalu tempel di sini — baris baru langsung masuk ke Logs, Player Database, World Manager, dan Statistics.')}
+    <div class="card mb">
+      <h3>Cara menyalin dari BETESTERS</h3>
+      <p>1. Buka panel BETESTERS kamu, menu <strong>Logs</strong>.<br>
+      2. Blok baris log yang mau diambil lalu <span class="kbd">Ctrl+C</span> (atau pilih file <span class="mono">.log/.txt</span> hasil salinanmu di kotak file bawah).<br>
+      3. Tempel di kotak ini, klik <strong>Import Log</strong>. Baris yang sudah pernah masuk otomatis dilewati (anti-duplikat), jadi rentang yang tumpang-tindih aman diimpor berkali-kali.</p>
+    </div>
+    <div class="card">
+      <div class="toolbar mb">
+        <div class="grow"><input class="input" id="importFile" type="file" accept=".log,.txt,text/plain" /></div>
+        <span class="badge badge-cyan" id="importTotal">${total == null ? '…' : total + ' log saat ini'}</span>
+      </div>
+      <label class="label" for="importText">Baris log BETESTERS (satu baris per event)</label>
+      <textarea class="input mono" id="importText" rows="14" spellcheck="false" placeholder="2026-12-24 12:44:09&#9;Player Nama (ID 1) logged into the server"></textarea>
+      <div class="toolbar mt">
+        <button class="btn btn-primary" id="importBtn" type="button">⇩ Import Log</button>
+        <button class="btn" id="importClear" type="button">Bersihkan Kotak</button>
+        <a class="btn" href="#/logs">Lihat Hasil di Logs</a>
+      </div>
+      <p id="importResult" class="mt"></p>
+    </div>
+    <div class="notice mt">
+      <strong>Catatan:</strong> log BETESTERS berisi email, IP, dan RID pemain. Antarmuka ini hanya bisa dibuka setelah login, tapi URL tunnel dashboard tetap harus dirahasiakan — jangan bagikan ke publik.
+    </div>`;
+}
+
+function bindImportLogs() {
+  const textEl = document.getElementById('importText');
+  const fileEl = document.getElementById('importFile');
+  const btn = document.getElementById('importBtn');
+  const result = document.getElementById('importResult');
+  const totalEl = document.getElementById('importTotal');
+  if (!textEl || !btn || !fileEl) return;
+  fileEl.addEventListener('change', () => {
+    const file = fileEl.files && fileEl.files[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) { result.textContent = 'File terlalu besar (maksimal 5 MB) — bagi jadi beberapa file yang lebih kecil.'; return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      textEl.value = String(reader.result || '');
+      result.textContent = `File ${file.name} dimuat — klik Import Log untuk memasukkannya.`;
+    };
+    reader.onerror = () => { result.textContent = 'Gagal membaca file.'; };
+    reader.readAsText(file);
+  });
+  document.getElementById('importClear').addEventListener('click', () => {
+    textEl.value = '';
+    fileEl.value = '';
+    result.textContent = '';
+  });
+  btn.addEventListener('click', async () => {
+    const lines = textEl.value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (!lines.length) { result.textContent = 'Tempel dulu baris log dari panel BETESTERS di kotak atas.'; return; }
+    btn.disabled = true;
+    let accepted = 0;
+    let duplicates = 0;
+    let totalLogs = null;
+    try {
+      for (let i = 0; i < lines.length; i += 100) {
+        const data = await api('/api/logs/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ lines: lines.slice(i, i + 100) }),
+        });
+        accepted += data.accepted || 0;
+        duplicates += data.duplicates || 0;
+        totalLogs = data.totalLogs;
+        result.textContent = `Mengimpor… ${Math.min(i + 100, lines.length)}/${lines.length} baris (${accepted} baru, ${duplicates} duplikat dilewati).`;
+      }
+      result.innerHTML = `Selesai. <strong>${accepted} baris baru</strong> masuk, ${duplicates} duplikat dilewati. Total log sekarang: <strong>${totalLogs}</strong>.`;
+      if (totalEl) totalEl.textContent = totalLogs + ' log saat ini';
+      toast('Import log selesai');
+    } catch (err) {
+      result.textContent = `Import berhenti di tengah: ${err.message} (${accepted} baris baru sudah masuk sebelum gagal — impor ulang aman, baris yang sudah masuk akan dilewati sebagai duplikat.)`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
 /* ================= Configuration ================= */
 async function pageConfiguration() {
   let cfg = { serverName: "Kal's", logFile: '', logFileExists: false };
   try { cfg = await api('/api/config'); } catch { /* tampilkan default */ }
   return `
-    ${pageHead('Configuration', 'Atur koneksi dashboard ke server Kal\'s kamu. Di server cloud (Oracle), log masuk lewat <strong>forwarder di PC kamu</strong> — bukan dari file di VPS.')}
+    ${pageHead('Configuration', 'Atur koneksi dashboard ke server Kal\'s kamu. Server game Kal\'s berada di panel <strong>BETESTERS</strong> — log masuk lewat menu <a href="#/import-logs"><strong>Import Log BETESTERS</strong></a>, bukan dari file di PC ini.')}
     <div class="grid grid-2">
       <div class="card">
         <h3>Pengaturan Server</h3>
@@ -800,7 +887,7 @@ async function pageConfiguration() {
           <div>
             <label class="label">Path File Log Lokal (opsional)</label>
             <input class="input mono" id="cfgLog" value="${esc(cfg.logFile || '')}" placeholder="data/server.log  atau  C:\\path\\ke\\server.log" />
-            <small style="color:var(--muted); display:block; margin-top:6px; line-height:1.55">Hanya dipakai kalau game server jalan di mesin yang sama dengan dashboard ini. Di Oracle, kosongkan saja — log datang dari forwarder PC.</small>
+            <small style="color:var(--muted); display:block; margin-top:6px; line-height:1.55">Hanya dipakai kalau game server jalan di mesin yang sama dengan dashboard ini. Untuk Kal's saat ini (server di BETESTERS), kosongkan saja dan pakai menu Import Log BETESTERS.</small>
           </div>
           <div class="toolbar">
             <button class="btn btn-primary" type="submit">Simpan Konfigurasi</button>
@@ -814,6 +901,7 @@ async function pageConfiguration() {
           <h3>Status Koneksi Saat Ini</h3>
           <div class="list-row"><div class="grow"><strong>Log file lokal</strong><small class="mono">${esc(cfg.logFile || '(tidak diatur)')}</small></div><span class="badge ${cfg.logFileExists ? 'badge-green' : 'badge-amber'}">${cfg.logFileExists ? 'Ditemukan' : 'Tidak ada'}</span></div>
           <div class="list-row"><div class="grow"><strong>Dashboard listen</strong><small class="mono">${esc(location.host)}</small></div><span class="badge badge-cyan">Cloud</span></div>
+          <div class="list-row"><div class="grow"><strong>Import BETESTERS (paste dari panel)</strong><small class="mono">Menu Import Log BETESTERS → POST /api/logs/import</small></div><a class="btn btn-sm" href="#/import-logs">Buka</a></div>
           <div class="list-row"><div class="grow"><strong>Endpoint ingest (forwarder)</strong><small class="mono">POST /api/logs/ingest</small></div></div>
           <div class="list-row"><div class="grow"><strong>API</strong><small class="mono">/api/logs • /api/stats • /api/players • /api/worlds</small></div></div>
         </div>
@@ -894,7 +982,7 @@ async function pageGeneric(id) {
         <a class="btn" href="#/configuration">Configuration</a>
         <a class="btn" href="#/home">Home</a>
       </div>
-      <p class="mt" style="text-align:center">Sudah berfungsi sekarang: <a href="#/logs"><strong>Logs</strong></a>, <a href="#/player-database"><strong>Player Database</strong></a>, <a href="#/statistics"><strong>Statistics</strong></a>, <a href="#/console"><strong>Console</strong></a>, <a href="#/feature-manager"><strong>Feature Manager</strong></a>, <a href="#/role-manager"><strong>Role Manager</strong></a>, <a href="#/custom-items"><strong>Custom Items</strong></a>, dan <a href="#/redeem-codes"><strong>Redeem Codes</strong></a>.</p>
+      <p class="mt" style="text-align:center">Sudah berfungsi sekarang: <a href="#/logs"><strong>Logs</strong></a>, <a href="#/import-logs"><strong>Import Log BETESTERS</strong></a>, <a href="#/player-database"><strong>Player Database</strong></a>, <a href="#/statistics"><strong>Statistics</strong></a>, <a href="#/console"><strong>Console</strong></a>, <a href="#/feature-manager"><strong>Feature Manager</strong></a>, <a href="#/role-manager"><strong>Role Manager</strong></a>, <a href="#/custom-items"><strong>Custom Items</strong></a>, dan <a href="#/redeem-codes"><strong>Redeem Codes</strong></a>.</p>
     </div>`;
 }
 
@@ -907,6 +995,7 @@ const PAGES = {
   console: { render: pageConsole, bind: bindConsole },
   'action-logs': { render: pageActionLogs },
   logs: { render: pageLogs, bind: bindLogs },
+  'import-logs': { render: pageImportLogs, bind: bindImportLogs },
   'server-addons': { render: () => pageGeneric('server-addons') },
   'upgrade-tier': { render: () => pageGeneric('upgrade-tier') },
   'player-database': { render: pagePlayerDatabase, bind: bindPlayerDatabase },

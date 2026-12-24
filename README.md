@@ -40,6 +40,7 @@ Buka `http://127.0.0.1:3000`, login dengan user/password dari `.env`.
 
 - **Home** — ringkasan server, aktivitas terakhir, status koneksi
 - **Logs** — log langsung dari server: pencarian, filter tipe (GrowID/Entered World/Login/Chat/dll), auto-refresh 3 detik, Detail (email/IP/RID/world), Salin baris
+- **Import Log BETESTERS** — tempel/pilih file baris log dari panel BETESTERS (anti-duplikat); sumber log utama Kal's saat ini
 - **Action Logs**, **Statistics** (per tipe & per jam, top world/pemain)
 - **Player Database**, **World Manager** — otomatis dari log
 - **Console** — `help`, `status`, `stats`, `logs`, `players`, `broadcast` (pratinjau)
@@ -58,6 +59,7 @@ Semua endpoint dashboard diproteksi login, kecuali ingest (token) dan health das
 - `POST /api/auth/login` · `POST /api/auth/logout` · `GET /api/auth/me`
 - `GET /api/logs?q=&type=&limit=` · `GET /api/stats` · `GET /api/players` · `GET /api/worlds`
 - `POST /api/logs/ingest` — header `Authorization: Bearer <KALS_INGEST_TOKEN>`, body `{ "lines": ["...", "..."] }`
+- `POST /api/logs/import` — khusus sesi login owner (menu Import Log BETESTERS), body `{ "lines": [...] }`, anti-duplikat
 
 ## Keamanan (penting)
 
