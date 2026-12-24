@@ -8,6 +8,7 @@ const ROOT = __dirname;
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const CONFIG_PATH = path.join(ROOT, 'config.json');
 const INGEST_FILE = path.join(ROOT, 'data', 'logs.jsonl');
+const ITEMS_FILE = path.join(ROOT, 'data', 'items.json');
 
 /* ---------- .env sederhana (tanpa dependensi) ---------- */
 function loadDotEnv() {
@@ -292,6 +293,66 @@ function buildStats(logs, extra) {
   };
 }
 
+/* ---------- Database desain item/lock Kal's (Item Manager) ---------- */
+const ITEM_CATEGORIES = new Set(['Custom Item', 'Lock Baru', 'Role Item', 'Lainnya']);
+const ITEM_STATUSES = new Set(['Rancangan', 'Siap Panel', 'Dipakai di Server']);
+
+function defaultItems() {
+  const seed = (item) => ({ id: crypto.randomBytes(6).toString('hex'), createdAt: '2026-12-24', ...item });
+  return [
+    seed({ name: "Kal's Starter Lock", category: 'Lock Baru', kind: 'lock', rarity: 10, proposedId: 21000, status: 'Rancangan', texture: '', description: 'Lock area kecil untuk pemain baru Kal\'s.', effect: 'Mengunci area kecil seperti Small Lock (akses hanya owner + daftar akses).', obtain: 'Klaim sekali per GrowID lewat /starter (rancangan).', recipe: 'Tidak dicraft — hadiah pemain baru.', notes: 'Cloning target Type0/Type1: Small Lock. Cek ID 21000 belum dipakai di panel.' }),
+    seed({ name: "Kal's Vault Lock", category: 'Lock Baru', kind: 'lock', rarity: 50, proposedId: 21002, status: 'Rancangan', texture: '', description: 'Lock area besar untuk rumah/vault veteran Kal\'s.', effect: 'Mengunci area besar seperti Big Lock.', obtain: 'Drop event mingguan dan toko guild (rancangan).', recipe: 'Rancangan: 10x Big Lock + 5x Diamond Lock di combiner.', notes: 'Cloning target: Big Lock.' }),
+    seed({ name: "Kal's Fortress Lock", category: 'Lock Baru', kind: 'lock', rarity: 100, proposedId: 21004, status: 'Rancangan', texture: '', description: 'Lock satu world untuk guild/base besar Kal\'s.', effect: 'Mengunci satu world penuh seperti World Lock.', obtain: 'Redeem code event besar / hadiah guild (rancangan) — sengaja tidak dicraft agar langka.', recipe: 'Tidak dicraft.', notes: 'Cloning target: World Lock. Uji transfer & daftar akses sebelum dipakai pemain.' }),
+    seed({ name: "Kal's Blessing Charm", category: 'Custom Item', kind: 'consumable', rarity: 40, proposedId: 21006, status: 'Rancangan', texture: '', description: 'Jimat berkah Kal\'s. Dipakai ke pemain lain untuk memberi ucapan berkah.', effect: 'Consumable: pemain target menerima pesan berkah + bonus XP kecil (handler script terpisah). Dipakai ke diri sendiri tidak menghabiskan item.', obtain: 'Recipe event musiman (rancangan).', recipe: 'Rancangan: 10x Starfruit + 25x Gem di oven event.', notes: 'Cloning target: consumable vanilla (mis. Valentine). Butuh handler use terpisah.' }),
+    seed({ name: "Kal's Dawn Wings", category: 'Custom Item', kind: 'clothing', rarity: 80, proposedId: 21008, status: 'Rancangan', texture: '', description: 'Sayap fajar khas Kal\'s untuk pemain lama & pemenang event.', effect: 'Clothing slot sayap, tanpa bonus gameplay (kosmetik).', obtain: 'Hadiah event/papan peringkat musim (rancangan).', recipe: 'Tidak dicraft.', notes: 'Cloning target: sayap vanilla (mis. Angel Wings), clothing_type sayap.' }),
+    seed({ name: "Kal's Crystal Block", category: 'Custom Item', kind: 'block', rarity: 15, proposedId: 21010, status: 'Rancangan', texture: '', description: 'Blok kristal bangunan khas Kal\'s, bisa ditanam dari seed kristal.', effect: 'Block dekorasi farmable dengan grow time standar.', obtain: 'Drop dari crystal seed (rancangan).', recipe: 'Tanam Kal\'s Crystal Seed, panen bloknya.', notes: 'Cloning target: blok/crystal vanilla. Seed ikut terdaftar ID+1 pada registerLuaItem.' }),
+  ];
+}
+
+function readItems() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(ITEMS_FILE, 'utf8'));
+    if (Array.isArray(parsed)) return parsed;
+  } catch { /* file belum ada / rusak -> pakai seed */ }
+  const seed = defaultItems();
+  writeItems(seed);
+  return seed;
+}
+
+function writeItems(items) {
+  fs.mkdirSync(path.dirname(ITEMS_FILE), { recursive: true });
+  fs.writeFileSync(ITEMS_FILE, JSON.stringify(items, null, 2) + '\n', 'utf8');
+}
+
+function cleanItem(input, fallback = {}) {
+  const text = (key, max) => String(input[key] != null ? input[key] : (fallback[key] ?? '')).slice(0, max);
+  let proposedId = input.proposedId != null && input.proposedId !== '' ? Number(input.proposedId) : (fallback.proposedId ?? null);
+  if (proposedId !== null && (!Number.isInteger(proposedId) || proposedId % 2 !== 0 || proposedId < 21000 || proposedId > 24999)) {
+    throw new Error('ID usulan Type0 harus genap antara 21000-24999, atau kosongkan.');
+  }
+  let rarity = Number(input.rarity != null ? input.rarity : (fallback.rarity ?? 0));
+  if (!Number.isFinite(rarity)) rarity = 0;
+  rarity = Math.min(Math.max(Math.round(rarity), 0), 9999);
+  const category = text('category', 40) || 'Lainnya';
+  if (!ITEM_CATEGORIES.has(category)) throw new Error('Kategori item tidak dikenal: ' + category);
+  const status = text('status', 40) || 'Rancangan';
+  if (!ITEM_STATUSES.has(status)) throw new Error('Status item tidak dikenal: ' + status);
+  return {
+    name: text('name', 80).trim(),
+    category,
+    kind: ['block', 'consumable', 'clothing', 'lock', 'lainnya'].includes(text('kind', 40)) ? text('kind', 40) : 'lainnya',
+    rarity,
+    proposedId,
+    status,
+    texture: text('texture', 200).trim(),
+    description: text('description', 500),
+    effect: text('effect', 500),
+    obtain: text('obtain', 500),
+    recipe: text('recipe', 500),
+    notes: text('notes', 500),
+  };
+}
+
 /* ---------- HTTP helpers ---------- */
 function sendJson(res, status, payload) {
   res.writeHead(status, { 'Content-Type': MIME['.json'], 'Cache-Control': 'no-store' });
@@ -487,6 +548,47 @@ const server = http.createServer(async (req, res) => {
 
       if (pathname === '/api/worlds') {
         return sendJson(res, 200, { ok: true, ...source, worlds: buildWorlds(logs) });
+      }
+
+      if (pathname === '/api/items' && req.method === 'GET') {
+        const items = readItems();
+        return sendJson(res, 200, { ok: true, items, total: items.length });
+      }
+
+      if (pathname === '/api/items' && req.method === 'POST') {
+        const body = JSON.parse(await readBody(req) || '{}');
+        const input = body.item && typeof body.item === 'object' ? body.item : body;
+        let cleaned;
+        try { cleaned = cleanItem(input); } catch (err) { return sendJson(res, 400, { ok: false, error: err.message }); }
+        if (!cleaned.name) return sendJson(res, 400, { ok: false, error: 'Nama item wajib diisi' });
+        const items = readItems();
+        const item = { id: crypto.randomBytes(6).toString('hex'), createdAt: new Date().toISOString().slice(0, 10), ...cleaned };
+        items.unshift(item);
+        writeItems(items);
+        return sendJson(res, 200, { ok: true, item, total: items.length });
+      }
+
+      if (pathname === '/api/items/update' && req.method === 'POST') {
+        const body = JSON.parse(await readBody(req) || '{}');
+        const items = readItems();
+        const idx = items.findIndex((i) => i.id === String(body.id || ''));
+        if (idx === -1) return sendJson(res, 404, { ok: false, error: 'Item tidak ditemukan' });
+        const input = body.item && typeof body.item === 'object' ? body.item : body;
+        let cleaned;
+        try { cleaned = cleanItem(input, items[idx]); } catch (err) { return sendJson(res, 400, { ok: false, error: err.message }); }
+        if (!cleaned.name) return sendJson(res, 400, { ok: false, error: 'Nama item wajib diisi' });
+        items[idx] = { ...items[idx], ...cleaned };
+        writeItems(items);
+        return sendJson(res, 200, { ok: true, item: items[idx], total: items.length });
+      }
+
+      if (pathname === '/api/items/delete' && req.method === 'POST') {
+        const body = JSON.parse(await readBody(req) || '{}');
+        const items = readItems();
+        const next = items.filter((i) => i.id !== String(body.id || ''));
+        if (next.length === items.length) return sendJson(res, 404, { ok: false, error: 'Item tidak ditemukan' });
+        writeItems(next);
+        return sendJson(res, 200, { ok: true, total: next.length });
       }
 
       return sendJson(res, 404, { ok: false, error: 'API endpoint not found' });

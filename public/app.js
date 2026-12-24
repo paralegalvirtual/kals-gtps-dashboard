@@ -688,6 +688,231 @@ function bindSimpleList(routeId) {
   });
 }
 
+/* ================= Item Manager (Custom Item + Lock Baru) ================= */
+let itemsCache = [];
+let editingItemId = null;
+
+const ITEM_STATUS_BADGE = { 'Rancangan': 'badge-amber', 'Siap Panel': 'badge-cyan', 'Dipakai di Server': 'badge-green' };
+
+function luaTemplate(item) {
+  const q = (s) => '"' + String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\s*\n\s*/g, ' ') + '"';
+  const id = item.proposedId || 21000;
+  const lines = [
+    '-- ' + item.name + ' (usulan ID ' + id + ', kategori ' + item.category + ')',
+    '-- TEMPLATE Type0 GTPS Cloud — salin field texture/enum dari item sejenis di panel',
+    '-- (Small/Big/World Lock untuk lock, consumable vanilla untuk consumable) sebelum dipakai.',
+    '-- Semua field di bawah wajib ada menurut dokumentasi registerLuaItem.',
+    'registerLuaItem({',
+    '  id = ' + id + ', -- TODO: pastikan genap 21000-24999 dan belum dipakai item lain di panel',
+    '  effect_id = 0, -- TODO dari cloning',
+    '  editable_type = 0, -- TODO dari cloning',
+    '  item_category = 0, -- TODO dari cloning',
+    '  action_type = 0, -- TODO dari cloning (perilaku lock/consumable berasal dari sini)',
+    '  name = ' + q(item.name) + ',',
+    '  texture = ' + q(item.texture || 'TODO_TEXTURE_RTEX') + ',',
+    '  texture_hash = 0, -- TODO dari cloning',
+    '  item_kind = 0, -- TODO dari cloning',
+    '  texture_x = 0, texture_y = 0, -- TODO dari cloning',
+    '  collision_type = 0, -- TODO dari cloning',
+    '  extra_file = "", -- TODO dari cloning',
+    '  break_hits = 0, -- TODO dari cloning',
+    '  reset_time = 0, grow_time = 0, -- TODO dari cloning',
+    '  clothing_type = 0, -- TODO dari cloning (sayap untuk clothing sayap)',
+    '  rarity = ' + (Number(item.rarity) || 0) + ',',
+    '  description = ' + q(item.description) + ',',
+    '  on_equip = "", on_remove = "", playmod = "",',
+    '  chi = "other", is_farmable = ' + (item.kind === 'block' ? 1 : 0) + ',',
+    '  hit_sound_type = 0, extra_options = "", extra_options_2 = "", punch_options = "",',
+    '  audio_volume = 0, seed_base = 0, seed_overlay = 0, tree_base = 0, tree_leaves = 0,',
+    '  seed_color_r = 0, seed_color_g = 0, seed_color_b = 0, seed_color_a = 0,',
+    '  tree_color_r = 0, tree_color_g = 0, tree_color_b = 0, tree_color_a = 0,',
+    '})',
+  ];
+  return lines.join('\n');
+}
+
+async function pageItemManager() {
+  let loadError = '';
+  try {
+    itemsCache = (await api('/api/items')).items;
+  } catch (err) {
+    itemsCache = [];
+    loadError = err.message;
+  }
+  return `
+    ${pageHead('Item Manager', 'Database desain <strong>Custom Item</strong> dan <strong>Lock Baru</strong> Kal\'s. Ini rancangan konten server — setelah statusnya <strong>Siap Panel</strong>, masukkan ke panel BETESTERS (Item Manager / Lua Scripts) memakai template dari tombol <strong>Template Lua</strong>. Item di sini belum otomatis ada di dalam game.')}
+    ${loadError ? `<div class="notice mb">Gagal memuat item: ${esc(loadError)}</div>` : ''}
+    <div class="grid grid-4 mb">
+      <div class="card stat-card"><div class="stat-label">Total Desain</div><div class="stat-value" id="imStatTotal">0</div></div>
+      <div class="card stat-card"><div class="stat-label">Lock Baru</div><div class="stat-value" id="imStatLocks">0</div></div>
+      <div class="card stat-card"><div class="stat-label">Custom Item</div><div class="stat-value" id="imStatCustom">0</div></div>
+      <div class="card stat-card"><div class="stat-label">Siap Panel</div><div class="stat-value" id="imStatReady">0</div></div>
+    </div>
+    <div class="grid grid-2">
+      <div class="card">
+        <h3 id="imFormTitle">Tambah Item / Lock Baru</h3>
+        <form id="itemForm" class="stack" style="gap:12px">
+          <div><label class="label">Nama Item</label><input class="input" id="imName" required maxlength="80" placeholder="cth: Kal's Vault Lock" /></div>
+          <div class="form-grid">
+            <div><label class="label">Kategori</label>
+              <select class="select" id="imCategory"><option>Custom Item</option><option>Lock Baru</option><option>Role Item</option><option>Lainnya</option></select></div>
+            <div><label class="label">Jenis</label>
+              <select class="select" id="imKind"><option value="lock">Lock</option><option value="consumable">Consumable</option><option value="clothing">Clothing</option><option value="block">Block</option><option value="lainnya">Lainnya</option></select></div>
+          </div>
+          <div class="form-grid">
+            <div><label class="label">Rarity</label><input class="input" id="imRarity" type="number" min="0" max="9999" value="0" /></div>
+            <div><label class="label">ID Usulan (Type0)</label><input class="input" id="imProposedId" type="number" min="21000" max="24999" step="2" placeholder="kosong = belum ditentukan" /></div>
+          </div>
+          <div><label class="label">Texture (opsional, salin dari item sejenis di panel)</label><input class="input mono" id="imTexture" maxlength="200" placeholder="cth: nama file rttex dari cloning" /></div>
+          <div><label class="label">Deskripsi</label><textarea class="input" id="imDescription" rows="2" maxlength="500"></textarea></div>
+          <div><label class="label">Efek / Perilaku</label><textarea class="input" id="imEffect" rows="2" maxlength="500"></textarea></div>
+          <div><label class="label">Cara Mendapatkan</label><textarea class="input" id="imObtain" rows="2" maxlength="500"></textarea></div>
+          <div><label class="label">Resep (rancangan)</label><textarea class="input" id="imRecipe" rows="2" maxlength="500"></textarea></div>
+          <div><label class="label">Status</label>
+            <select class="select" id="imStatus"><option>Rancangan</option><option>Siap Panel</option><option>Dipakai di Server</option></select></div>
+          <div><label class="label">Catatan Panel</label><textarea class="input" id="imNotes" rows="2" maxlength="500" placeholder="cth: cloning target Small Lock; cek ID belum dipakai"></textarea></div>
+          <div class="toolbar">
+            <button class="btn btn-primary" type="submit" id="imSubmit">+ Tambah Item</button>
+            <button class="btn" type="button" id="imCancel" style="display:none">Batal Edit</button>
+          </div>
+        </form>
+        <p id="itemResult" class="mt"></p>
+      </div>
+      <div class="card">
+        <h3>Daftar Desain (<span id="imCount">0</span>)</h3>
+        <div class="toolbar mb">
+          <div class="grow"><input class="input" id="imSearch" type="search" placeholder="Cari nama item…" /></div>
+          <select class="select" id="imFilter" style="width:auto; min-width:160px">
+            <option value="all">Semua kategori</option><option>Custom Item</option><option>Lock Baru</option><option>Role Item</option><option>Lainnya</option>
+          </select>
+          <button class="btn" type="button" id="imExport">⇩ Export JSON</button>
+        </div>
+        <div id="itemList"></div>
+        <p class="mt" style="color:var(--muted)">Alur pakai: rancang di sini → ubah status ke <strong>Siap Panel</strong> → salin <strong>Template Lua</strong> ke panel BETESTERS (atau isi form Item Manager panel) → uji di world test → baru tandai <strong>Dipakai di Server</strong>.</p>
+      </div>
+    </div>`;
+}
+
+function renderItemRows() {
+  const list = document.getElementById('itemList');
+  if (!list) return;
+  const q = (document.getElementById('imSearch').value || '').toLowerCase();
+  const cat = document.getElementById('imFilter').value;
+  const rows = itemsCache.filter((i) => (cat === 'all' || i.category === cat) && (!q || i.name.toLowerCase().includes(q)));
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  set('imStatTotal', itemsCache.length);
+  set('imStatLocks', itemsCache.filter((i) => i.category === 'Lock Baru').length);
+  set('imStatCustom', itemsCache.filter((i) => i.category === 'Custom Item').length);
+  set('imStatReady', itemsCache.filter((i) => i.status === 'Siap Panel').length);
+  set('imCount', rows.length);
+  list.innerHTML = rows.length ? rows.map((i) => `
+    <div class="list-row">
+      <span class="nav-ic">▣</span>
+      <div class="grow">
+        <strong>${esc(i.name)}${i.proposedId ? ` <span class="badge">ID ${esc(i.proposedId)}</span>` : ''}</strong>
+        <small>${esc(i.category)} • ${esc(i.kind)} • rarity ${esc(i.rarity)}${i.effect ? ' • ' + esc(i.effect) : ''}</small>
+        ${i.obtain || i.recipe ? `<small style="display:block">Dapat: ${esc(i.obtain || '-')}${i.recipe ? ' • Resep: ' + esc(i.recipe) : ''}</small>` : ''}
+      </div>
+      <span class="badge ${ITEM_STATUS_BADGE[i.status] || ''}">${esc(i.status)}</span>
+      <button class="btn btn-sm" type="button" data-lua="${esc(i.id)}">Template Lua</button>
+      <button class="btn btn-sm" type="button" data-edit="${esc(i.id)}">Edit</button>
+      <button class="btn btn-sm btn-danger" type="button" data-del="${esc(i.id)}">Hapus</button>
+    </div>`).join('')
+    : '<div class="empty"><div class="empty-icon">▣</div><strong>Belum ada desain yang cocok</strong>Tambah item/lock baru di form sebelah kiri.</div>';
+  list.querySelectorAll('[data-lua]').forEach((btn) => btn.addEventListener('click', async () => {
+    const item = itemsCache.find((i) => i.id === btn.getAttribute('data-lua'));
+    if (!item) return;
+    try { await navigator.clipboard.writeText(luaTemplate(item)); toast('Template Lua tersalin — lengkapi TODO dari panel sebelum dipakai'); }
+    catch { toast('Gagal menyalin template'); }
+  }));
+  list.querySelectorAll('[data-edit]').forEach((btn) => btn.addEventListener('click', () => startEditItem(btn.getAttribute('data-edit'))));
+  list.querySelectorAll('[data-del]').forEach((btn) => btn.addEventListener('click', async () => {
+    const item = itemsCache.find((i) => i.id === btn.getAttribute('data-del'));
+    if (!item || !confirm('Hapus desain "' + item.name + '"?')) return;
+    try {
+      await api('/api/items/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: item.id }) });
+      itemsCache = itemsCache.filter((i) => i.id !== item.id);
+      if (editingItemId === item.id) cancelEditItem();
+      renderItemRows();
+      toast('Item dihapus');
+    } catch (err) { toast('Gagal menghapus: ' + err.message); }
+  }));
+}
+
+function fillItemForm(item) {
+  const set = (id, v) => { document.getElementById(id).value = v == null ? '' : v; };
+  set('imName', item.name); set('imCategory', item.category); set('imKind', item.kind);
+  set('imRarity', item.rarity); set('imProposedId', item.proposedId || '');
+  set('imTexture', item.texture); set('imDescription', item.description); set('imEffect', item.effect);
+  set('imObtain', item.obtain); set('imRecipe', item.recipe); set('imStatus', item.status); set('imNotes', item.notes);
+}
+function startEditItem(id) {
+  const item = itemsCache.find((i) => i.id === id);
+  if (!item) return;
+  editingItemId = id;
+  fillItemForm(item);
+  document.getElementById('imFormTitle').textContent = 'Edit: ' + item.name;
+  document.getElementById('imSubmit').textContent = 'Simpan Perubahan';
+  document.getElementById('imCancel').style.display = '';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+function cancelEditItem() {
+  editingItemId = null;
+  document.getElementById('itemForm').reset();
+  document.getElementById('imFormTitle').textContent = 'Tambah Item / Lock Baru';
+  const submit = document.getElementById('imSubmit');
+  if (submit) submit.textContent = '+ Tambah Item';
+  const cancel = document.getElementById('imCancel');
+  if (cancel) cancel.style.display = 'none';
+}
+
+function bindItemManager() {
+  renderItemRows();
+  document.getElementById('imSearch').addEventListener('input', renderItemRows);
+  document.getElementById('imFilter').addEventListener('change', renderItemRows);
+  document.getElementById('imCancel').addEventListener('click', cancelEditItem);
+  document.getElementById('imExport').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(itemsCache, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'kals-items.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast('JSON item diekspor');
+  });
+  document.getElementById('itemForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const result = document.getElementById('itemResult');
+    const val = (id) => document.getElementById(id).value.trim();
+    const payload = {
+      item: {
+        name: val('imName'), category: val('imCategory'), kind: val('imKind'),
+        rarity: val('imRarity'), proposedId: val('imProposedId'), texture: val('imTexture'),
+        description: val('imDescription'), effect: val('imEffect'), obtain: val('imObtain'),
+        recipe: val('imRecipe'), status: val('imStatus'), notes: val('imNotes'),
+      },
+    };
+    const wasEditing = Boolean(editingItemId);
+    try {
+      if (editingItemId) {
+        const data = await api('/api/items/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: editingItemId, ...payload }) });
+        itemsCache = itemsCache.map((i) => (i.id === data.item.id ? data.item : i));
+        result.innerHTML = 'Perubahan tersimpan untuk <strong>' + esc(data.item.name) + '</strong>.';
+        cancelEditItem();
+      } else {
+        const data = await api('/api/items', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        itemsCache.unshift(data.item);
+        e.target.reset();
+        result.innerHTML = 'Item <strong>' + esc(data.item.name) + '</strong> ditambahkan sebagai rancangan.';
+      }
+      renderItemRows();
+      toast(wasEditing ? 'Item diperbarui' : 'Item ditambahkan');
+    } catch (err) {
+      result.textContent = 'Gagal menyimpan: ' + err.message;
+    }
+  });
+}
+
 /* ================= Feature Manager ================= */
 const FEATURES = [
   { id: 'trading', name: 'Trading', desc: 'Jual beli item antar-pemain di Kal\'s.' },
@@ -982,7 +1207,7 @@ async function pageGeneric(id) {
         <a class="btn" href="#/configuration">Configuration</a>
         <a class="btn" href="#/home">Home</a>
       </div>
-      <p class="mt" style="text-align:center">Sudah berfungsi sekarang: <a href="#/logs"><strong>Logs</strong></a>, <a href="#/import-logs"><strong>Import Log BETESTERS</strong></a>, <a href="#/player-database"><strong>Player Database</strong></a>, <a href="#/statistics"><strong>Statistics</strong></a>, <a href="#/console"><strong>Console</strong></a>, <a href="#/feature-manager"><strong>Feature Manager</strong></a>, <a href="#/role-manager"><strong>Role Manager</strong></a>, <a href="#/custom-items"><strong>Custom Items</strong></a>, dan <a href="#/redeem-codes"><strong>Redeem Codes</strong></a>.</p>
+      <p class="mt" style="text-align:center">Sudah berfungsi sekarang: <a href="#/logs"><strong>Logs</strong></a>, <a href="#/import-logs"><strong>Import Log BETESTERS</strong></a>, <a href="#/player-database"><strong>Player Database</strong></a>, <a href="#/statistics"><strong>Statistics</strong></a>, <a href="#/console"><strong>Console</strong></a>, <a href="#/feature-manager"><strong>Feature Manager</strong></a>, <a href="#/role-manager"><strong>Role Manager</strong></a>, <a href="#/custom-items"><strong>Custom Items</strong></a>, <a href="#/item-manager"><strong>Item Manager</strong></a>, dan <a href="#/redeem-codes"><strong>Redeem Codes</strong></a>.</p>
     </div>`;
 }
 
@@ -1005,7 +1230,7 @@ const PAGES = {
   'role-manager': { render: () => pageSimpleList('role-manager'), bind: () => bindSimpleList('role-manager') },
   'title-manager': { render: () => pageSimpleList('title-manager'), bind: () => bindSimpleList('title-manager') },
   'custom-items': { render: () => pageSimpleList('custom-items'), bind: () => bindSimpleList('custom-items') },
-  'item-manager': { render: () => pageGeneric('item-manager') },
+  'item-manager': { render: pageItemManager, bind: bindItemManager },
   'item-effects': { render: () => pageGeneric('item-effects') },
   'weather-manager': { render: () => pageGeneric('weather-manager') },
   'machine-capacities': { render: () => pageGeneric('machine-capacities') },

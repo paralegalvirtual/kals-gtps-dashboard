@@ -2,6 +2,7 @@ node_modules/
 tools/
 .env
 data/logs.jsonl
+data/items.json
 forwarder/config.json
 forwarder/state.json
 *.log
