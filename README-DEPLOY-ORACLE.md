@@ -34,7 +34,7 @@ git push -u origin main
    - Name: `kals-dashboard`
    - Image: **Ubuntu 22.04** (atau 24.04)
    - Shape: centang yang bertanda **Always Free eligible**:
-     - Pilihan A (disarankan): `VM.Standard.A1.Flex` — ARM, misalnya 4 OCPU / 24 GB RAM (kuota gratis Always Free A1).
+     - Pilihan A (disarankan): `VM.Standard.A1.Flex` — ARM, **2 OCPU / 12 GB RAM** (kuota gratis Always Free A1 per 2026: 1.500 OCPU-hours & 9.000 GB-hours/bulan — jangan lebih besar dari ini agar tetap gratis).
      - Pilihan B: `VM.Standard.E2.1.Micro` — AMD x86 kecil (1 OCPU / 1 GB), selalu ada kuotanya.
    - Networking: **Assign a public IPv4 address** (centang).
    - SSH key: **Generate a key pair** → **Download private key** (.key) dan simpan baik-baik. Ini kunci masuk VM-mu.
