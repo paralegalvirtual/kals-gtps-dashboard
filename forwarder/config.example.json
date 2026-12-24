@@ -1,0 +1,7 @@
+{
+  "dashboardUrl": "http://SERVER_IP_ORACLE:3000",
+  "token": "GANTI_DENGAN_KALS_INGEST_TOKEN_DARI_SERVER",
+  "logFile": "C:\\path\\ke\\folder-server-kals\\server.log",
+  "stateFile": "state.json",
+  "intervalMs": 2000
+}

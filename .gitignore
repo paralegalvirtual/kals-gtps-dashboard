@@ -1,0 +1,8 @@
+node_modules/
+.env
+data/logs.jsonl
+forwarder/config.json
+forwarder/state.json
+*.log
+!data/server.log
+.DS_Store
